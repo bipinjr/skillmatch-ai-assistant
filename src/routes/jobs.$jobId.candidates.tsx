@@ -137,15 +137,29 @@ function CandidateDashboard() {
                   ai_summary: m.ai_summary,
                   strengths: m.strengths,
                   concerns: m.concerns,
-                  rank: m.rank,
+                  rank: null,
                   user_status: m.user_status,
                 }
               : null,
           } as Candidate;
         })
-        .sort((a, b) => (b.match?.overall_score ?? -1) - (a.match?.overall_score ?? -1));
+        .sort(
+          (a, b) =>
+            (b.match?.overall_score ?? -1) - (a.match?.overall_score ?? -1) ||
+            a.id.localeCompare(b.id),
+        )
+        // Scored candidates come first, so the position in this list is the rank.
+        .map((c, i) => (c.match ? { ...c, match: { ...c.match, rank: i + 1 } } : c));
     },
   });
+
+  function showStatus(matchId: string, status: string) {
+    queryClient.setQueryData<Candidate[]>(["candidates", jobId], (list) =>
+      list?.map((c) =>
+        c.match?.id === matchId ? { ...c, match: { ...c.match, user_status: status } } : c,
+      ),
+    );
+  }
 
   const setStatus = useMutation({
     mutationFn: async ({ matchId, status }: { matchId: string; status: string }) => {
@@ -155,8 +169,20 @@ function CandidateDashboard() {
         .eq("id", matchId);
       if (error) throw error;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["candidates", jobId] }),
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not update"),
+    // Show the new status at once, and put the old one back if the save fails.
+    onMutate: async ({ matchId, status }) => {
+      await queryClient.cancelQueries({ queryKey: ["candidates", jobId] });
+      const previous = queryClient
+        .getQueryData<Candidate[]>(["candidates", jobId])
+        ?.find((c) => c.match?.id === matchId)?.match?.user_status;
+      showStatus(matchId, status);
+      return { previous };
+    },
+    onError: (e, { matchId }, context) => {
+      if (context?.previous !== undefined) showStatus(matchId, context.previous);
+      toast.error(e instanceof Error ? e.message : "Could not update");
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["candidates", jobId] }),
   });
 
   const retry = useMutation({

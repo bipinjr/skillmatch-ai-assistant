@@ -176,18 +176,6 @@ Analyze the match and return ONLY valid JSON:
   );
   if (upErr) throw new Error(`Could not save the analysis: ${upErr.message}`);
 
-  const { data: all } = await supabase
-    .from("match_results")
-    .select("id, overall_score")
-    .eq("job_description_id", jd.id)
-    .order("overall_score", { ascending: false });
-
-  if (all) {
-    await Promise.all(
-      all.map((m, i) => supabase.from("match_results").update({ rank: i + 1 }).eq("id", m.id)),
-    );
-  }
-
   return { overall_score: overall, keyword_score: keywordScore, semantic_score: semanticScore };
 }
 
